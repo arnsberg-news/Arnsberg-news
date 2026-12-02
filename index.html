@@ -203,12 +203,12 @@ footer{border-top:1px solid var(--line);padding:40px 0 calc(40px + env(safe-area
 </header>
 
 <main>
-  <!-- ═══════════ ZAHLEN (hier anpassen) ═══════════ -->
+  <!-- ═══════════ ZAHLEN – kommen aus zahlen.json (dort monatlich aktualisieren) ═══════════ -->
   <div class="wrap">
     <div class="zahlen">
-      <div class="zahl rein"><b data-zahl="2000" data-plus="+">2.000+</b><span>Follower</span></div>
-      <div class="zahl rein"><b data-zahl="470" data-plus=" Tsd.">470 Tsd.</b><span>Aufrufe in 30 Tagen</span></div>
-      <div class="zahl rein"><b data-zahl="150" data-plus="+">150+</b><span>Beiträge</span></div>
+      <div class="zahl rein"><b data-key="follower" data-zahl="2000" data-plus="+">2.000+</b><span>Follower</span></div>
+      <div class="zahl rein"><b data-key="aufrufe" data-zahl="470" data-plus=" Tsd.">470 Tsd.</b><span>Aufrufe in 30 Tagen</span></div>
+      <div class="zahl rein"><b data-key="beitraege" data-zahl="150" data-plus="+">150+</b><span>Beiträge</span></div>
     </div>
   </div>
 
@@ -313,14 +313,41 @@ footer{border-top:1px solid var(--line);padding:40px 0 calc(40px + env(safe-area
 (function () {
   document.getElementById("jahr").textContent = new Date().getFullYear();
   var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // ---- Zahlen aus zahlen.json: exakte Werte rein, Seite rundet schön ab ----
+  function runden(key, n) {
+    if (key === "aufrufe") {
+      if (n >= 1e6) return { z: Math.floor(n / 1e5) / 10, nach: " Mio.", komma: 1 };
+      if (n >= 1e5) return { z: Math.floor(n / 1e4) * 10, nach: " Tsd." };
+      if (n >= 1e3) return { z: Math.floor(n / 1e3), nach: " Tsd." };
+      return { z: n, nach: "" };
+    }
+    if (key === "follower") return { z: n >= 1e4 ? Math.floor(n / 1e3) * 1e3 : Math.floor(n / 100) * 100, nach: "+" };
+    if (key === "beitraege") return { z: Math.floor(n / 10) * 10, nach: "+" };
+    return { z: n, nach: "" };
+  }
+  function format(z, komma) { return z.toLocaleString("de-DE", { minimumFractionDigits: komma || 0, maximumFractionDigits: komma || 0 }); }
+  var bereit = fetch("zahlen.json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (!d) return;
+    document.querySelectorAll("[data-key]").forEach(function (el) {
+      var n = Number(d[el.getAttribute("data-key")]);
+      if (!isFinite(n) || n <= 0) return;
+      var r = runden(el.getAttribute("data-key"), n);
+      el.setAttribute("data-zahl", r.z); el.setAttribute("data-plus", r.nach); el.setAttribute("data-komma", r.komma || 0);
+      el.textContent = format(r.z, r.komma) + r.nach;
+    });
+  }).catch(function () {});
+  var zeitlimit = new Promise(function (ok) { setTimeout(ok, 1500); });
+  var zahlenDa = Promise.race([bereit, zeitlimit]);
+
   // Einblenden + Zahlen hochzählen, sobald sichtbar
   function zaehlen(el) {
-    var ziel = +el.getAttribute("data-zahl"), plus = el.getAttribute("data-plus") || "", t0 = null;
     if (still) return;
+    var ziel = +el.getAttribute("data-zahl"), plus = el.getAttribute("data-plus") || "", komma = +el.getAttribute("data-komma") || 0, t0 = null;
     function schritt(t) {
       if (!t0) t0 = t;
       var p = Math.min(1, (t - t0) / 1400), e = 1 - Math.pow(1 - p, 3);
-      el.textContent = Math.round(ziel * e).toLocaleString("de-DE") + plus;
+      var wert = p < 1 ? (komma ? Math.round(ziel * e * 10) / 10 : Math.round(ziel * e)) : ziel;
+      el.textContent = format(wert, komma) + plus;
       if (p < 1) requestAnimationFrame(schritt);
     }
     requestAnimationFrame(schritt);
@@ -331,7 +358,7 @@ footer{border-top:1px solid var(--line);padding:40px 0 calc(40px + env(safe-area
     eintraege.forEach(function (en) {
       if (!en.isIntersecting) return;
       en.target.classList.add("da");
-      var z = en.target.querySelector("[data-zahl]"); if (z) zaehlen(z);
+      var z = en.target.querySelector("[data-zahl]"); if (z) zahlenDa.then(function () { zaehlen(z); });
       io.unobserve(en.target);
     });
   }, { threshold: .15 });
